@@ -1,4 +1,4 @@
-import { jsonError } from "@/lib/api";
+import { jsonError, sessionBody } from "@/lib/api";
 import {
   DUMMY_PASSWORD_HASH,
   createToken,
@@ -35,7 +35,7 @@ export async function POST(request: Request) {
   );
   if (!user || !correct) return jsonError(401, "Wrong username or password.");
 
-  return Response.json({
-    token: await createToken("app", user.id, Date.now()),
-  });
+  return Response.json(
+    sessionBody(await createToken("app", user.id, Date.now())),
+  );
 }

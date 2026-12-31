@@ -128,6 +128,14 @@ const rules = [
     good: "<SubmitButton>Save</SubmitButton>",
   },
   {
+    id: "api-answers-in-contract",
+    why: "An answer shaped inside a route is invisible to contract.test.ts, so the app can break unseen. Build it in lib/api.ts.",
+    where: /^web\/src\/app\/api\/.*\/route\.ts$/,
+    find: (src) => matches(src, /Response\.json\(\s*[{[]|new Response\(/g),
+    bad: "return Response.json({ decks });",
+    good: "return Response.json(catalogBody(decks));",
+  },
+  {
     id: "vercel-build",
     why: "Without the preset the deploy was empty (7a4f82d); without the check in buildCommand a push goes live untested.",
     where: /^web\/vercel\.json$/,
@@ -174,7 +182,7 @@ const ratchets = [
     why: "try? turns a failed save into silence. Use do/catch and tell the user, or let the caller know.",
     where: SWIFT,
     pattern: /\btry\?/g,
-    max: 34,
+    max: 32,
   },
 ];
 
@@ -191,6 +199,7 @@ const facts = [
   ["Defined only when `seen ≥ 3`", "minSeenForRanking = 3"],
   ["`ReactionSample.maxSeconds` (60s)", "maxSeconds: TimeInterval = 60"],
   ["Only a Card's **first showing in a Session** is sampled", "testARepeatIsNeverTimed"],
+  ["a rejected word, or one the backend never queued, stops waiting", "testOnlySettledWordsStopWaiting"],
   ["cannot be promoted past Box 1", "testUnvalidatedCardIsHeldAtBox1"],
 ];
 

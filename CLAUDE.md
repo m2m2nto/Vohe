@@ -14,6 +14,7 @@ iOS flashcard app (`Vohe/`, SwiftUI + SwiftData) with an optional Next.js dictio
 - `project.yml` is the source of truth; `Vohe.xcodeproj` is generated. Never edit the signing or team settings: the owner maintains them.
 - Use the vocabulary in `CONTEXT.md` (Deck, Card, Grade, Proposal, Dictionary) in code, tests and commits.
 - `web/src/lib/deckFormat.ts` and `Vohe/Services/DeckParser.swift` read the same file format. Change both or neither.
+- `contract/*.json` holds one example of every API call. Both test suites read it, so change it first, then make both sides pass.
 - Practice data stays on the device, and nothing from the server ever deletes a Card.
 
 ## Where rules live

@@ -181,6 +181,10 @@ struct DeckDetailView: View {
         .onAppear {
             try? DeckFileStore.writeIfMissing(deck)
         }
+        .task {
+            guard backendSettings.isConfigured else { return }
+            await DictionarySync.refreshProposals(in: [deck], using: BackendClient(settings: backendSettings))
+        }
         .sheet(isPresented: $addingCard) {
             CardEditorSheet(deck: deck, mode: .add) { front, back, needsValidation in
                 addCard(front: front, back: back, needsValidation: needsValidation)
@@ -349,7 +353,7 @@ struct DeckDetailView: View {
                 cards.map { RemoteWord(word: $0.front, translation: $0.back) },
                 toDictionary: id
             )
-            DictionarySync.markSubmitted(cards)
+            DictionarySync.markSubmitted(cards, refused: receipt.invalid.map(\.word))
             try? context.save()
             var parts = ["\(receipt.accepted) sent for review."]
             if receipt.alreadyPending > 0 { parts.append("\(receipt.alreadyPending) already waiting.") }

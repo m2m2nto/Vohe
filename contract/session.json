@@ -1,0 +1,12 @@
+{
+  "method": "POST",
+  "path": "/api/session",
+  "request": {
+    "username": "ada",
+    "password": "secret"
+  },
+  "status": 200,
+  "response": {
+    "token": "app.3.800000000.mac"
+  }
+}

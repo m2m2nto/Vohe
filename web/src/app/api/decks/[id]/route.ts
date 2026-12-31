@@ -1,4 +1,4 @@
-import { UNAUTHORIZED, jsonError } from "@/lib/api";
+import { UNAUTHORIZED, dictionaryBody, jsonError } from "@/lib/api";
 import { getDeck, listEntries } from "@/lib/db";
 import { apiUser } from "@/lib/session";
 
@@ -18,13 +18,5 @@ export async function GET(
   const deck = await getDeck(deckId);
   if (!deck) return jsonError(404, "No such dictionary.");
 
-  const entries = await listEntries(deckId);
-  return Response.json({
-    id: deck.id,
-    name: deck.name,
-    language1: deck.language1,
-    language2: deck.language2,
-    version: deck.version,
-    entries: entries.map((e) => ({ word: e.word, translation: e.translation })),
-  });
+  return Response.json(dictionaryBody(deck, await listEntries(deckId)));
 }

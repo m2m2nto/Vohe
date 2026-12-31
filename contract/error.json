@@ -1,0 +1,11 @@
+{
+  "method": "POST",
+  "path": "/api/decks/7/submissions",
+  "request": {
+    "entries": []
+  },
+  "status": 400,
+  "response": {
+    "error": "'entries' is empty."
+  }
+}

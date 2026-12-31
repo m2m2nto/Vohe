@@ -36,6 +36,19 @@ struct SubmissionReceipt: Decodable {
     let invalid: [Rejected]
 }
 
+/// What became of a word sent for review. `unknown` was never queued: the server
+/// refused it, or no longer has any trace of it.
+enum ProposalStatus: String, Decodable {
+    case pending, approved, rejected, unknown
+}
+
+/// One status per word asked about, in the order asked, and the version the
+/// dictionary is at now.
+struct ProposalStatuses: Decodable {
+    let version: Int
+    let statuses: [ProposalStatus]
+}
+
 enum BackendError: LocalizedError {
     case notConfigured
     case unauthorized
@@ -98,13 +111,28 @@ struct BackendClient {
     /// Sends words for review. They join the dictionary only once approved on
     /// the backend, so a successful call means "queued", not "published".
     func submit(_ words: [RemoteWord], toDictionary id: Int) async throws -> SubmissionReceipt {
-        let body = ["entries": words.map { ["word": $0.word, "translation": $0.translation] }]
         let data = try await send(
-            path: "/api/decks/\(id)/submissions",
-            method: "POST",
-            body: try JSONSerialization.data(withJSONObject: body)
+            path: "/api/decks/\(id)/submissions", method: "POST", body: try Self.entries(words)
         )
         return try decode(SubmissionReceipt.self, from: data)
+    }
+
+    /// Asks what became of words sent earlier.
+    func proposalStatuses(
+        of words: [RemoteWord], inDictionary id: Int
+    ) async throws -> ProposalStatuses {
+        let data = try await send(
+            path: "/api/decks/\(id)/submissions/status", method: "POST", body: try Self.entries(words)
+        )
+        let answer = try decode(ProposalStatuses.self, from: data)
+        guard answer.statuses.count == words.count else { throw BackendError.malformedResponse }
+        return answer
+    }
+
+    private static func entries(_ words: [RemoteWord]) throws -> Data {
+        try JSONSerialization.data(withJSONObject: [
+            "entries": words.map { ["word": $0.word, "translation": $0.translation] }
+        ])
     }
 
     // MARK: - Plumbing

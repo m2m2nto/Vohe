@@ -247,14 +247,19 @@ struct LibraryView: View {
         }
     }
 
-    /// Asks the backend only for versions, so a linked deck can badge that an
-    /// update is waiting. Failing (no server, no signal) is normal and silent —
+    /// Asks the backend for versions, so a linked deck can badge that an update is
+    /// waiting, and for what became of the words sent for review. Failing (no server, no signal) is normal and silent —
     /// nothing on this device depends on it.
     private func refreshDictionaryVersions() async {
         guard backendSettings.isConfigured, decks.contains(where: \.isLinked) else { return }
-        guard let catalog = try? await BackendClient(settings: backendSettings).catalog() else { return }
-        DictionarySync.noteCatalogVersions(catalog, in: decks)
-        try? context.save()
+        let client = BackendClient(settings: backendSettings)
+        do {
+            DictionarySync.noteCatalogVersions(try await client.catalog(), in: decks)
+            try context.save()
+        } catch {
+            return
+        }
+        await DictionarySync.refreshProposals(in: decks, using: client)
     }
 
     private func refreshReminders() async {

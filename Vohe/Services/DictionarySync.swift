@@ -123,8 +123,50 @@ enum DictionarySync {
         deck.cards.filter { $0.pendingReview && $0.needsSubmission }
     }
 
-    static func markSubmitted(_ cards: [Card]) {
-        for card in cards { card.pendingReview = true }
+    /// Marks what was sent as waiting, except the words the server refused:
+    /// those are in no queue, so no review would ever clear them.
+    static func markSubmitted(_ cards: [Card], refused: [String] = []) {
+        let refused = Set(refused)
+        for card in cards where !refused.contains(card.front) { card.pendingReview = true }
+    }
+
+    /// Asks what became of every waiting word and lets the settled ones go.
+    /// Failing (no server, no signal, an older server) is normal and changes
+    /// nothing: the words simply wait until the next time.
+    @MainActor
+    static func refreshProposals(in decks: [Deck], using client: BackendClient) async {
+        for deck in decks {
+            guard let id = deck.remoteID else { continue }
+            let waiting = deck.cards.filter(\.pendingReview)
+            guard !waiting.isEmpty else { continue }
+            let asked = waiting.map { RemoteWord(word: $0.front, translation: $0.back) }
+            do {
+                let answer = try await client.proposalStatuses(of: asked, inDictionary: id)
+                // The user kept using the app meanwhile: skip what is gone, and
+                // any card whose text is no longer the text asked about.
+                guard deck.modelContext != nil, !deck.isDeleted else { continue }
+                deck.latestRemoteVersion = max(deck.latestRemoteVersion, answer.version)
+                for (card, (word, status)) in zip(waiting, zip(asked, answer.statuses))
+                where card.modelContext != nil && !card.isDeleted
+                    && card.front == word.word && card.back == word.translation {
+                    settle(card, status, updateAvailable: deck.updateAvailable)
+                }
+                try deck.modelContext?.save()
+            } catch {
+                continue
+            }
+        }
+    }
+
+    /// An approved word keeps waiting while the version carrying it hasn't been
+    /// pulled: taking that update is the user's call, and it clears the mark.
+    /// Anything else but `pending` leaves the word local and sendable again.
+    private static func settle(_ card: Card, _ status: ProposalStatus, updateAvailable: Bool) {
+        switch status {
+        case .pending: break
+        case .approved: if !updateAvailable { card.pendingReview = false }
+        case .rejected, .unknown: card.pendingReview = false
+        }
     }
 
     /// The deck a remote dictionary should merge into: the one already linked to

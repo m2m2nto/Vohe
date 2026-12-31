@@ -253,6 +253,31 @@ export async function insertSubmissions(
   return rows.length;
 }
 
+/** `unknown` was never queued: refused as invalid, or its row is gone. */
+export type ProposalStatus = "pending" | "approved" | "rejected" | "unknown";
+
+/**
+ * What became of each word and translation, in the order asked. A pair rejected
+ * once and sent again has two rows; the latest is the one that counts.
+ */
+export async function proposalStatuses(
+  deckId: number,
+  pairs: { word: string; translation: string }[],
+): Promise<ProposalStatus[]> {
+  const rows = (await sql().query(
+    `select coalesce(s.status, 'unknown') as status
+     from unnest($2::text[], $3::text[]) with ordinality as asked(w, t, n)
+     left join lateral (
+       select status from submissions
+       where deck_id = $1 and word = asked.w and translation = asked.t
+       order by id desc limit 1
+     ) s on true
+     order by asked.n`,
+    [deckId, pairs.map((p) => p.word), pairs.map((p) => p.translation)],
+  )) as { status: ProposalStatus }[];
+  return rows.map((row) => row.status);
+}
+
 /**
  * Applies proposals to the dictionary: a word already there has its translation
  * replaced, one that is not is appended, and the version is bumped once for the

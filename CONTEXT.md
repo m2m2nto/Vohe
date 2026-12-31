@@ -130,7 +130,7 @@ A word waiting in the backend's review queue (`submissions` table, `status = 'pe
 _Avoid_: "upload", "push", "sync up" — nothing the app sends becomes shared by itself.
 
 **Waiting for review**:
-A Card whose current text has been sent as a Proposal (`Card.pendingReview`). An update leaves such a Card's text alone until the review lands, so pressing Update never discards the edit being reviewed. Everything else diverging from the Dictionary is replaced by it.
+A Card whose current text has been sent as a Proposal (`Card.pendingReview`). An update leaves such a Card's text alone until the review lands, so pressing Update never discards the edit being reviewed. The app asks what became of its waiting words whenever it checks for updates and when Deck Detail opens: a rejected word, or one the backend never queued, stops waiting and can be sent again, while an approved one waits until the update carrying it is taken. Everything else diverging from the Dictionary is replaced by it.
 
 ### Accounts
 

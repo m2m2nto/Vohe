@@ -124,6 +124,7 @@ Vohe/
                          BackendSettingsSheet, ReactionTimesView
 VoheTests/               unit tests for sessions, the scheduler, the backfill, dictionary sync
 samples/                 example vocabulary files
+contract/                one example of every API call, checked by the app's tests and the web's
 web/                     optional web editor for decks (Next.js on Vercel) — see web/README.md
 SPEC.md                  functional spec (v1 + supersede notes)
 CONTEXT.md               domain glossary — the words used in code, specs, and PRs

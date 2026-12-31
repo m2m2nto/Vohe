@@ -1,4 +1,9 @@
-import { UNAUTHORIZED, jsonError, parseSubmissionsBody } from "@/lib/api";
+import {
+  UNAUTHORIZED,
+  jsonError,
+  parseSubmissionsBody,
+  receiptBody,
+} from "@/lib/api";
 import { getDeck, insertSubmissions } from "@/lib/db";
 import { apiUser } from "@/lib/session";
 
@@ -36,9 +41,5 @@ export async function POST(
       ? await insertSubmissions(deckId, parsed.entries, user.id)
       : 0;
 
-  return Response.json({
-    accepted,
-    alreadyPending: parsed.entries.length - accepted,
-    invalid: parsed.invalid,
-  });
+  return Response.json(receiptBody(parsed, accepted));
 }

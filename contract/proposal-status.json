@@ -1,0 +1,34 @@
+{
+  "method": "POST",
+  "path": "/api/decks/7/submissions/status",
+  "request": {
+    "entries": [
+      {
+        "word": "kuća",
+        "translation": "casa"
+      },
+      {
+        "word": "mačka",
+        "translation": "gatto"
+      },
+      {
+        "word": "pas",
+        "translation": "il cane"
+      },
+      {
+        "word": "a - b",
+        "translation": "c"
+      }
+    ]
+  },
+  "status": 200,
+  "response": {
+    "version": 4,
+    "statuses": [
+      "pending",
+      "approved",
+      "rejected",
+      "unknown"
+    ]
+  }
+}

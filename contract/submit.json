@@ -1,0 +1,31 @@
+{
+  "method": "POST",
+  "path": "/api/decks/7/submissions",
+  "request": {
+    "entries": [
+      {
+        "word": "kuća",
+        "translation": "casa"
+      },
+      {
+        "word": "mačka",
+        "translation": "gatto"
+      },
+      {
+        "word": "a - b",
+        "translation": "c"
+      }
+    ]
+  },
+  "status": 200,
+  "response": {
+    "accepted": 1,
+    "alreadyPending": 1,
+    "invalid": [
+      {
+        "word": "a - b",
+        "reason": "The word \"a - b\" contains \" - \", which separates the word from its translation, so it is not supported."
+      }
+    ]
+  }
+}

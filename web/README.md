@@ -37,6 +37,7 @@ tests/duplicates.test.ts   repeated-word grouping, incl. the real sample's count
 tests/auth.test.ts         password hashing + session tokens + generated passwords
 tests/accountGuards.test.ts  no allowed move leaves the editor without an admin
 tests/api.test.ts          submission validation
+tests/contract.test.ts     every API answer against ../contract, which the app's tests read too
 tests/proposals.test.ts    what a pasted list means for the dictionary it is pasted into
 ```
 
@@ -181,6 +182,7 @@ app is not accepted as a browser session, and vice versa.
 | `POST /api/session` | `{"username","password"}` → `{"token"}`, valid for a year. The only route needing no header |
 | `GET /api/decks` | catalog: `id`, `name`, languages, `version`, `wordCount` |
 | `GET /api/decks/:id` | one dictionary with every approved word |
+| `POST /api/decks/:id/submissions/status` | same body → `version` and one status per word, in order: `pending`, `approved`, `rejected` or `unknown` |
 | `POST /api/decks/:id/submissions` | `{"entries":[{"word","translation"}]}` → review queue, credited to the account that sent it |
 
 `version` starts at 1 and increases on every approved change to a dictionary —

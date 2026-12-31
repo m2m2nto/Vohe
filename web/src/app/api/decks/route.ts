@@ -1,4 +1,4 @@
-import { UNAUTHORIZED } from "@/lib/api";
+import { UNAUTHORIZED, catalogBody } from "@/lib/api";
 import { listDecks } from "@/lib/db";
 import { apiUser } from "@/lib/session";
 
@@ -8,15 +8,5 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   if (!(await apiUser(request))) return UNAUTHORIZED();
 
-  const decks = await listDecks();
-  return Response.json({
-    decks: decks.map((deck) => ({
-      id: deck.id,
-      name: deck.name,
-      language1: deck.language1,
-      language2: deck.language2,
-      version: deck.version,
-      wordCount: deck.entry_count,
-    })),
-  });
+  return Response.json(catalogBody(await listDecks()));
 }

@@ -1,0 +1,18 @@
+{
+  "method": "GET",
+  "path": "/api/decks",
+  "request": null,
+  "status": 200,
+  "response": {
+    "decks": [
+      {
+        "id": 7,
+        "name": "Croatian-Italian",
+        "language1": "Croatian",
+        "language2": "Italian",
+        "version": 3,
+        "wordCount": 2
+      }
+    ]
+  }
+}
