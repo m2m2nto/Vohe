@@ -100,6 +100,12 @@ Steps:
 3. Plug in your iPhone, trust the computer, pick it as the run destination, **Cmd-R**.
 4. On the iPhone, first launch: **Settings → General → VPN & Device Management → Developer App → Trust**.
 
+Once that has worked, later installs don't need Xcode open. With the iPhone unlocked, and on a cable or the same network:
+
+```
+scripts/install-ios.sh
+```
+
 ## Tech notes
 
 - **SwiftUI + SwiftData** on iOS 26.
