@@ -121,6 +121,28 @@ test("round-trips every real sample file", () => {
   }
 });
 
+// A file with no header still parses — its first word pair is taken for the
+// language pair — and "tako-tako-così" still parses, cut in the wrong place. So
+// parsing is not enough: both have shipped in samples/ before.
+test("every sample has a real header and no line whose split is a guess", () => {
+  const known = ["Croatian", "Italian"];
+  for (const file of readdirSync(samplesDir).filter((f) => f.endsWith(".txt"))) {
+    const text = readFileSync(join(samplesDir, file), "utf8");
+    const deck = parseDeckText(text);
+    assert.ok(
+      known.includes(deck.language1) && known.includes(deck.language2),
+      `${file}: first line "${deck.language1}-${deck.language2}" is not a language pair`,
+    );
+    for (const line of text.split("\n")) {
+      if (!line.trim() || line.startsWith("#") || line.includes(" - ")) continue;
+      assert.equal(
+        line.split("-").length, 2,
+        `${file}: "${line}" needs a spaced " - " to say where the word ends`,
+      );
+    }
+  }
+});
+
 test("export filename keeps the deck name", () => {
   assert.equal(exportFilename("Croatian-Italian"), "Croatian-Italian.txt");
   assert.equal(exportFilename("my/deck.txt"), "my_deck.txt");

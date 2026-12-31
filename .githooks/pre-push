@@ -1,0 +1,7 @@
+#!/bin/sh
+# A push to main deploys web/ to production, so the quick checks run first.
+# The iOS tests are left to CI: scripts/test-ios.sh runs them by hand.
+set -e
+cd "$(git rev-parse --show-toplevel)"
+node scripts/guardrails.mjs
+cd web && npm run --silent check

@@ -117,34 +117,34 @@ Vohe/
   Services/              DeckParser, DeckFileStore, DifficultyStore, LeitnerScheduler,
                          SchedulerMigration, ReminderScheduler, NotificationRouter,
                          Translator, BackendSettings, BackendClient, DictionarySync,
-                         ReactionSample
+                         ReactionSample, SessionEngine, DeckDeletion
   Views/                 LibraryView, DeckDetailView, CardsListView, CardEditorSheet,
                          SessionView, ResultsView, SessionDetailView (+ WrongCardsView),
                          MinuteIntervalDatePicker, RemoteDictionariesView,
                          BackendSettingsSheet, ReactionTimesView
-VoheTests/               unit tests for the scheduler, the backfill, dictionary sync
+VoheTests/               unit tests for sessions, the scheduler, the backfill, dictionary sync
 samples/                 example vocabulary files
 web/                     optional web editor for decks (Next.js on Vercel) — see web/README.md
 SPEC.md                  functional spec (v1 + supersede notes)
 CONTEXT.md               domain glossary — the words used in code, specs, and PRs
+scripts/                 the checks CI runs
 docs/                    ideas / specs / plans per feature
 ```
 
 If you add or rename Swift files, re-run `xcodegen generate`.
 
-## Verifying the build (CLI)
+## Checks
 
 ```
-xcodebuild -project Vohe.xcodeproj -scheme Vohe \
-  -sdk iphonesimulator -configuration Debug \
-  -destination 'generic/platform=iOS Simulator' \
-  build CODE_SIGNING_ALLOWED=NO
+node scripts/guardrails.mjs   # source rules for bugs this repo has had before; instant
+scripts/test-ios.sh           # regenerates the project, builds with warnings as errors, runs the tests
+cd web && npm run check       # typecheck + tests
 ```
 
-Unit tests (scheduler + backfill):
+CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same three, plus the web build. To run the quick ones before every push:
 
 ```
-xcodebuild test -project Vohe.xcodeproj -scheme Vohe \
-  -destination 'platform=iOS Simulator,name=iPhone 17,OS=26.0' \
-  CODE_SIGNING_ALLOWED=NO
+git config core.hooksPath .githooks
 ```
+
+After fixing a bug, add what would have caught it: a type if one can, then a test, and a rule in `scripts/guardrails.mjs` only when neither can see it.
