@@ -37,6 +37,7 @@ tests/duplicates.test.ts   repeated-word grouping, incl. the real sample's count
 tests/auth.test.ts         password hashing + session tokens + generated passwords
 tests/accountGuards.test.ts  no allowed move leaves the editor without an admin
 tests/api.test.ts          submission validation
+tests/db/                  db.ts against a real Postgres: races, failures halfway, migrations
 tests/contract.test.ts     every API answer against ../contract, which the app's tests read too
 tests/proposals.test.ts    what a pasted list means for the dictionary it is pasted into
 ```
@@ -112,6 +113,7 @@ again unless you mean to demote it.
 ```sh
 npm run dev          # http://localhost:3000
 npm test             # format round-trip tests, no database needed
+npm run test:db      # starts its own throwaway Postgres, never yours
 npm run build        # what Vercel runs
 ```
 

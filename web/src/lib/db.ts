@@ -91,8 +91,8 @@ export async function listUsers(): Promise<UserListRow[]> {
 }
 
 /**
- * Guards the one irreversible mistake this page can make: demoting or deleting
- * the last account that can still open the editor.
+ * Lets the accounts page explain why it refuses to touch the last admin. What
+ * actually prevents it, even between two admins at once, is `changeAccount`.
  */
 export async function countAdmins(): Promise<number> {
   const [{ n }] = (await sql()`
@@ -120,16 +120,49 @@ export async function setUserPassword(
   await sql()`update users set password_hash = ${passwordHash} where id = ${id}`;
 }
 
-export async function setUserRole(id: number, role: string): Promise<void> {
-  await sql()`update users set role = ${role} where id = ${id}`;
+/**
+ * Changes an account on an admin's behalf, unless that would be the admin's own
+ * or they are no longer one. That alone keeps an admin in place: whoever acts
+ * stays. The first statement makes simultaneous changes take turns, and the
+ * second reads what the previous turn left, so two admins removing each other
+ * at the same moment cannot both succeed.
+ */
+async function changeAccount(
+  change: string,
+  params: [actorId: number, id: number, role?: string],
+): Promise<boolean> {
+  const [, changed] = await sql().transaction([
+    sql()`select id from users where role = 'admin' order by id for update`,
+    sql().query(
+      `${change}
+       where id = $2 and id <> $1
+         and exists (select from users where id = $1 and role = 'admin')
+       returning id`,
+      params,
+    ),
+  ]);
+  return changed.length > 0;
+}
+
+/** False when refused, or when the account is already gone. */
+export async function setUserRole(
+  actorId: number,
+  id: number,
+  role: string,
+): Promise<boolean> {
+  return changeAccount("update users set role = $3", [actorId, id, role]);
 }
 
 /**
- * The account's tokens stop working on their next request, because every one
- * of them resolves its user id against this table rather than trusting itself.
+ * False when refused, or when the account is already gone. The account's tokens
+ * stop working on their next request, because every one of them resolves its
+ * user id against this table rather than trusting itself.
  */
-export async function deleteUser(id: number): Promise<void> {
-  await sql()`delete from users where id = ${id}`;
+export async function deleteUser(
+  actorId: number,
+  id: number,
+): Promise<boolean> {
+  return changeAccount("delete from users", [actorId, id]);
 }
 
 /** Sign-in reads the stored hash from here and verifies against it. */
@@ -284,8 +317,9 @@ export async function proposalStatuses(
  * whole batch so the app sees a single update. Ids that are no longer pending
  * are skipped; the count returned is what was actually applied.
  *
- * A hundred approved words is one paste's worth, so this stays a fixed handful
- * of queries rather than three per word.
+ * All of it happens or none of it does. Approvals for one dictionary take turns
+ * on its row, and the proposals themselves are locked against a rejection, so
+ * each is applied once however often the button is pressed.
  */
 export async function approveSubmissions(
   deckId: number,
@@ -293,73 +327,69 @@ export async function approveSubmissions(
 ): Promise<number> {
   if (ids.length === 0) return 0;
 
-  const pending = (await sql().query(
-    `select id, word, translation from submissions
-     where deck_id = $1 and id = any($2::int[]) and status = 'pending'
-     order by submitted_at, id`,
-    [deckId, ids],
-  )) as { id: number; word: string; translation: string }[];
-  if (pending.length === 0) return 0;
+  // One row per word. Approving two proposals for one word means the dictionary
+  // can only end up saying one thing, and it is the later that has the last
+  // word; a new word takes its place in the order it was first proposed.
+  const wanted = `
+    wanted as (
+      select word, (array_agg(translation order by n desc))[1] as translation,
+             min(n) as n
+      from (
+        select word, translation, row_number() over (order by submitted_at, id) as n
+        from submissions
+        where deck_id = $1 and id = any($2::int[]) and status = 'pending'
+      ) as pending
+      group by word
+    )`;
+  const params = [deckId, ids];
 
-  // Approving two proposals for one word means the dictionary can only end up
-  // saying one thing, and it is the later proposal that has the last word.
-  const wanted = new Map<string, string>();
-  for (const proposal of pending) wanted.set(proposal.word, proposal.translation);
-
-  // The row an approval writes to: the first one carrying that word, in export
-  // order, exactly as the editor's own duplicate handling picks it.
-  const targets = new Map<string, number>();
-  const existing = (await sql().query(
-    `select distinct on (word) word, id from entries
-     where deck_id = $1 order by word, position, id`,
-    [deckId],
-  )) as { word: string; id: number }[];
-  for (const row of existing) targets.set(row.word, row.id);
-
-  const updates: { id: number; translation: string }[] = [];
-  const inserts: { word: string; translation: string }[] = [];
-  for (const [word, translation] of wanted) {
-    const id = targets.get(word);
-    if (id === undefined) inserts.push({ word, translation });
-    else updates.push({ id, translation });
-  }
-
-  if (updates.length > 0) {
-    await sql().query(
-      `update entries e set translation = u.translation
-       from unnest($1::int[], $2::text[]) as u(id, translation)
-       where e.id = u.id`,
-      [updates.map((u) => u.id), updates.map((u) => u.translation)],
-    );
-  }
-
-  if (inserts.length > 0) {
-    const [{ next }] = (await sql()`
-      select coalesce(max(position) + 1, 0)::int as next
-      from entries where deck_id = ${deckId}
-    `) as { next: number }[];
-
-    await sql().query(
-      `insert into entries (deck_id, word, translation, position)
-       select $1, w, t, $2 + p
-       from unnest($3::text[], $4::text[], $5::int[]) as u(w, t, p)`,
-      [
-        deckId,
-        next,
-        inserts.map((i) => i.word),
-        inserts.map((i) => i.translation),
-        inserts.map((_, i) => i),
-      ],
-    );
-  }
-
-  await sql().query(
-    `update submissions set status = 'approved', resolved_at = now()
-     where deck_id = $1 and id = any($2::int[]) and status = 'pending'`,
-    [deckId, pending.map((p) => p.id)],
-  );
-  await bumpDeckVersion(deckId);
-  return pending.length;
+  const results = await sql().transaction([
+    sql()`select id from decks where id = ${deckId} for no key update`,
+    sql().query(
+      `select id from submissions
+       where deck_id = $1 and id = any($2::int[]) and status = 'pending'
+       order by id for update`,
+      params,
+    ),
+    // The row an approval writes to: the first one carrying that word, in export
+    // order, exactly as the editor's own duplicate handling picks it.
+    sql().query(
+      `with ${wanted}, targets as (
+         select distinct on (word) word, id from entries
+         where deck_id = $1 order by word, position, id
+       )
+       update entries e set translation = wanted.translation
+       from wanted join targets using (word)
+       where e.id = targets.id`,
+      params,
+    ),
+    sql().query(
+      `with ${wanted}
+       insert into entries (deck_id, word, translation, position)
+       select $1, word, translation,
+              (select coalesce(max(position), -1) from entries where deck_id = $1)
+                + row_number() over (order by n)
+       from wanted
+       where not exists (
+         select from entries e where e.deck_id = $1 and e.word = wanted.word
+       )`,
+      params,
+    ),
+    sql().query(
+      `with approved as (
+         update submissions set status = 'approved', resolved_at = now()
+         where deck_id = $1 and id = any($2::int[]) and status = 'pending'
+         returning id
+       ), bumped as (
+         update decks set version = version + 1
+         where id = $1 and exists (select from approved)
+       )
+       select count(*)::int as n from approved`,
+      params,
+    ),
+  ]);
+  const [{ n }] = results[results.length - 1] as { n: number }[];
+  return n;
 }
 
 /**

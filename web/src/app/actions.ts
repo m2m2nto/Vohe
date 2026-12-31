@@ -472,6 +472,10 @@ export async function resetAccountPassword(
   return { ok: true, username: account.username, password };
 }
 
+/** The database had the last word: something changed since the page was read. */
+const ACCOUNT_MOVED_ON =
+  "Nothing was changed: that account, or your own, has changed in the meantime.";
+
 /** The refusals themselves live in accountGuards.ts, where they are testable. */
 export async function setAccountRole(formData: FormData) {
   const me = await requireAdmin();
@@ -482,7 +486,9 @@ export async function setAccountRole(formData: FormData) {
   const refusal = refuseRoleChange(me, account, role, await countAdmins());
   if (refusal) redirect(usersPath(refusal));
 
-  await setUserRole(account.id, role);
+  if (!(await setUserRole(me.id, account.id, role))) {
+    redirect(usersPath(ACCOUNT_MOVED_ON));
+  }
   revalidatePath("/users");
   redirect(usersPath());
 }
@@ -500,7 +506,9 @@ export async function deleteAccount(formData: FormData) {
   const refusal = refuseDelete(me, account, await countAdmins());
   if (refusal) redirect(usersPath(refusal));
 
-  await deleteUser(account.id);
+  if (!(await deleteUser(me.id, account.id))) {
+    redirect(usersPath(ACCOUNT_MOVED_ON));
+  }
   revalidatePath("/users");
   redirect(usersPath());
 }

@@ -10,6 +10,7 @@
     "db:seed": "node --experimental-strip-types --env-file-if-exists=.env.local scripts/seed.mjs",
     "user:create": "node --experimental-strip-types --env-file-if-exists=.env.local scripts/create-user.mjs",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
+    "test:db": "node --experimental-strip-types --test tests/db/*.test.ts",
     "typecheck": "next typegen && tsc --noEmit",
     "check": "npm run typecheck && npm test"
   },
@@ -21,8 +22,11 @@
   },
   "devDependencies": {
     "@types/node": "^26.1.2",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
+    "embedded-postgres": "17.12.0-beta.19",
+    "pg": "^8.23.1",
     "typescript": "^6.0.3"
   }
 }
