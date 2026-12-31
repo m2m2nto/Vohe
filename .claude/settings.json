@@ -1,0 +1,25 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(node scripts/guardrails.mjs)",
+      "Bash(scripts/test-ios.sh)",
+      "Bash(npm run check)",
+      "Bash(npm test)"
+    ],
+    "ask": ["Bash(git push *)", "Bash(git push)"],
+    "deny": ["Read(./web/.env.local)"]
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR\"/scripts/guardrails.mjs 1>&2 || exit 2",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

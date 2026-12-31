@@ -1,0 +1,23 @@
+# Vohe
+
+iOS flashcard app (`Vohe/`, SwiftUI + SwiftData) with an optional Next.js dictionary editor (`web/`).
+
+## Checks
+
+- `node scripts/guardrails.mjs`: source rules, instant. Also runs when Claude stops.
+- `cd web && npm run check`: typecheck and tests. One file: `node --experimental-strip-types --test tests/api.test.ts`
+- `scripts/test-ios.sh`: regenerates the project, builds with warnings as errors, runs all iOS tests. Run it after any Swift change.
+
+## Things the code won't tell you
+
+- Work happens on `main`, without branches. Every push to `main` deploys `web/` to production.
+- `project.yml` is the source of truth; `Vohe.xcodeproj` is generated. Never edit the signing or team settings: the owner maintains them.
+- Use the vocabulary in `CONTEXT.md` (Deck, Card, Grade, Proposal, Dictionary) in code, tests and commits.
+- `web/src/lib/deckFormat.ts` and `Vohe/Services/DeckParser.swift` read the same file format. Change both or neither.
+- Practice data stays on the device, and nothing from the server ever deletes a Card.
+
+## Where rules live
+
+- Session behaviour goes in `SessionEngine`, a user's edit in `Card.edit`, deck deletion in `DeckDeletion`. Views draw and forward.
+- When fixing a bug, first reproduce it with a failing check: a type if one can express it, then a test, then a rule in `scripts/guardrails.mjs`.
+- A known bug that is not being fixed yet gets a test wrapped in `XCTExpectFailure`, so that fixing it is noticed.
