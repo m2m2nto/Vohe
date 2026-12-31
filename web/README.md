@@ -38,6 +38,7 @@ tests/auth.test.ts         password hashing + session tokens + generated passwor
 tests/accountGuards.test.ts  no allowed move leaves the editor without an admin
 tests/api.test.ts          submission validation
 tests/db/                  db.ts against a real Postgres: races, failures halfway, migrations
+tests/e2e/                 the production build, driven through its pages, forms and API
 tests/contract.test.ts     every API answer against ../contract, which the app's tests read too
 tests/proposals.test.ts    what a pasted list means for the dictionary it is pasted into
 ```
@@ -114,6 +115,7 @@ again unless you mean to demote it.
 npm run dev          # http://localhost:3000
 npm test             # format round-trip tests, no database needed
 npm run test:db      # starts its own throwaway Postgres, never yours
+npm run test:e2e     # builds, then works through the editor as a browser and the app would
 npm run build        # what Vercel runs
 ```
 

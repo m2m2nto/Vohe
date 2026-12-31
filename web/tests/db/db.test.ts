@@ -4,15 +4,20 @@
 import { after, before, beforeEach, test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  addEntries,
   approveSubmissions,
   createUser,
+  deleteEntries,
   deleteUser,
   getDeck,
   insertSubmissions,
+  keepEntry,
   listPendingSubmissions,
   proposalStatuses,
   rejectSubmissions,
+  renameDeck,
   setUserRole,
+  updateEntry,
 } from "../../src/lib/db.ts";
 import { startPostgres } from "./postgres.ts";
 
@@ -39,7 +44,7 @@ const addUser = async (username: string, role: string) => {
   const [user] = await postgres.query<{ id: number }>("select id from users where username = $1", [username]);
   return user.id;
 };
-const addEntries = (...pairs: [string, string][]) =>
+const seed = (...pairs: [string, string][]) =>
   Promise.all(
     pairs.map(([word, translation], position) =>
       postgres.query("insert into entries (deck_id, word, translation, position) values ($1, $2, $3, $4)", [
@@ -62,7 +67,7 @@ const version = async () => (await getDeck(deckId))!.version;
 // --- approving
 
 test("a batch replaces, appends in order, and moves the version once", async () => {
-  await addEntries(["pas", "cane"], ["pas", "second row"], ["kuća", "casa"]);
+  await seed(["pas", "cane"], ["pas", "second row"], ["kuća", "casa"]);
   const ids = await propose(["voda", "acqua"], ["pas", "il cane"], ["nebo", "cielo"], ["voda", "l'acqua"]);
 
   assert.equal(await approveSubmissions(deckId, ids), 4);
@@ -87,7 +92,7 @@ test("approving nothing that is pending changes nothing", async () => {
 });
 
 test("an approval that fails at any step leaves no trace", async () => {
-  await addEntries(["pas", "cane"]);
+  await seed(["pas", "cane"]);
   const ids = await propose(["pas", "il cane"], ["voda", "acqua"]);
   await postgres.query("create function fail() returns trigger language plpgsql as $$ begin raise 'injected'; end $$");
   for (const [event, table] of [["update", "entries"], ["insert", "entries"], ["update", "submissions"], ["update", "decks"]]) {
@@ -139,6 +144,67 @@ test("a word being approved can no longer be rejected", { timeout: 10_000 }, asy
   assert.deepEqual([await approving, rejected], [1, 0]);
   assert.deepEqual(await entries(), ["voda=acqua"]);
   assert.equal(await version(), 2);
+});
+
+// --- editing words
+
+/** Every edit the editor can make, and the words it leaves behind. */
+const edits: [string, () => Promise<void>, string[]][] = [
+  ["add", () => addEntries(deckId, [{ word: "nebo", translation: "cielo" }, { word: "auto", translation: "auto" }]),
+    ["pas=cane", "pas=il cane", "voda=acqua", "nebo=cielo", "auto=auto"]],
+  ["update", () => updateEntry(deckId, 3, { word: "vode", translation: "acque" }),
+    ["pas=cane", "pas=il cane", "vode=acque"]],
+  ["delete", () => deleteEntries(deckId, [1, 3]), ["pas=il cane"]],
+  ["keep one", () => keepEntry(deckId, 2, "cane, il cane"), ["pas=cane, il cane", "voda=acqua"]],
+  ["rename", () => renameDeck(deckId, { name: "new", language1: "A", language2: "B" }),
+    ["pas=cane", "pas=il cane", "voda=acqua"]],
+];
+
+test("every edit moves the version with it, or changes nothing at all", async () => {
+  await postgres.query("create function fail() returns trigger language plpgsql as $$ begin raise 'injected'; end $$");
+  for (const [name, edit, expected] of edits) {
+    await postgres.query("truncate decks, entries restart identity cascade");
+    await postgres.query("insert into decks (name, language1, language2) values ('d', 'x', 'y')");
+    for (const [word, translation] of [["pas", "cane"], ["pas", "il cane"], ["voda", "acqua"]]) {
+      await postgres.query("insert into entries (deck_id, word, translation, position) values ($1, $2, $3, (select count(*) from entries))", [deckId, word, translation]);
+    }
+    const original = await entries();
+
+    // The version is the last thing written, so this fails after the words are.
+    await postgres.query("create trigger fail before update of version on decks execute function fail()");
+    await assert.rejects(edit(), /injected/, name);
+    await postgres.query("drop trigger fail on decks");
+    assert.deepEqual(await entries(), original, name);
+    assert.equal((await getDeck(deckId))!.name, "d", name);
+    assert.equal(await version(), 1, name);
+
+    await edit();
+    assert.deepEqual(await entries(), expected, name);
+    assert.equal((await getDeck(deckId))!.name, name === "rename" ? "new" : "d", name);
+    assert.equal(await version(), 2, name);
+  }
+  await postgres.query("drop function fail()");
+});
+
+test("an edit cannot reach into another dictionary", async () => {
+  await seed(["pas", "cane"]);
+  await postgres.query("insert into decks (name, language1, language2) values ('other', 'x', 'y')");
+  const other = deckId + 1;
+
+  await updateEntry(other, 1, { word: "x", translation: "x" });
+  await deleteEntries(other, [1]);
+  await keepEntry(other, 1, "x");
+
+  assert.deepEqual(await entries(), ["pas=cane"]);
+});
+
+test("words added at the same moment all get their own place", async () => {
+  await Promise.all(Array.from({ length: 12 }, (_, i) =>
+    addEntries(deckId, [{ word: `a${i}`, translation: "x" }, { word: `b${i}`, translation: "x" }])));
+
+  const positions = await postgres.query<{ position: number }>("select position from entries order by position");
+  assert.deepEqual(positions.map((p) => p.position), Array.from({ length: 24 }, (_, i) => i));
+  assert.equal(await version(), 13);
 });
 
 // --- accounts

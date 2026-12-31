@@ -1,4 +1,9 @@
-import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
+import {
+  neon,
+  type NeonQueryFunction,
+  type NeonQueryPromise,
+} from "@neondatabase/serverless";
+import type { Pair } from "./deckFormat.ts";
 
 let client: NeonQueryFunction<false, false> | null = null;
 
@@ -236,11 +241,97 @@ export async function listEntries(deckId: number): Promise<EntryRow[]> {
 }
 
 /**
- * Every approved change to a dictionary's words moves this number, and only
- * this number tells the app there is something new to pull.
+ * Changes a dictionary and moves its version, or does neither. The version is
+ * the only thing that tells the app there is something new to pull, so a change
+ * saved without it would never reach a phone. Changes to one dictionary take
+ * turns on its row.
  */
-export async function bumpDeckVersion(deckId: number): Promise<void> {
-  await sql()`update decks set version = version + 1 where id = ${deckId}`;
+async function changeDeck(
+  deckId: number,
+  ...changes: NeonQueryPromise<false, false>[]
+): Promise<void> {
+  await sql().transaction([
+    sql()`select id from decks where id = ${deckId} for no key update`,
+    ...changes,
+    sql()`update decks set version = version + 1 where id = ${deckId}`,
+  ]);
+}
+
+export async function renameDeck(
+  deckId: number,
+  deck: { name: string; language1: string; language2: string },
+): Promise<void> {
+  await changeDeck(
+    deckId,
+    sql()`
+      update decks
+      set name = ${deck.name}, language1 = ${deck.language1},
+          language2 = ${deck.language2}
+      where id = ${deckId}
+    `,
+  );
+}
+
+/** Appends words after the last one, in the order given. */
+export async function addEntries(deckId: number, pairs: Pair[]): Promise<void> {
+  await changeDeck(
+    deckId,
+    sql().query(
+      `insert into entries (deck_id, word, translation, position)
+       select $1, w, t,
+              (select coalesce(max(position), -1) from entries where deck_id = $1) + n
+       from unnest($2::text[], $3::text[]) with ordinality as u(w, t, n)`,
+      [deckId, pairs.map((p) => p.word), pairs.map((p) => p.translation)],
+    ),
+  );
+}
+
+export async function updateEntry(
+  deckId: number,
+  entryId: number,
+  { word, translation }: Pair,
+): Promise<void> {
+  await changeDeck(
+    deckId,
+    sql()`
+      update entries set word = ${word}, translation = ${translation}
+      where id = ${entryId} and deck_id = ${deckId}
+    `,
+  );
+}
+
+export async function deleteEntries(
+  deckId: number,
+  entryIds: number[],
+): Promise<void> {
+  await changeDeck(
+    deckId,
+    sql().query(
+      `delete from entries where deck_id = $1 and id = any($2::int[])`,
+      [deckId, entryIds],
+    ),
+  );
+}
+
+/** Keeps one row of a repeated word, with this translation, and drops the rest. */
+export async function keepEntry(
+  deckId: number,
+  entryId: number,
+  translation: string,
+): Promise<void> {
+  await changeDeck(
+    deckId,
+    sql()`
+      update entries set translation = ${translation}
+      where id = ${entryId} and deck_id = ${deckId}
+    `,
+    sql()`
+      delete from entries
+      where deck_id = ${deckId} and id <> ${entryId}
+        and word = (select word from entries
+                    where id = ${entryId} and deck_id = ${deckId})
+    `,
+  );
 }
 
 export async function listPendingSubmissions(

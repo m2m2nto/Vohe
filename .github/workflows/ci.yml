@@ -30,7 +30,7 @@ jobs:
         working-directory: web
       - run: npm run test:db
         working-directory: web
-      - run: npm run build
+      - run: npm run test:e2e
         working-directory: web
 
   ios:

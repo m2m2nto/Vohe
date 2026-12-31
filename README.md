@@ -147,9 +147,10 @@ node scripts/guardrails.mjs   # source rules for bugs this repo has had before; 
 scripts/test-ios.sh           # regenerates the project, builds with warnings as errors, runs the tests
 cd web && npm run check       # typecheck + tests
 cd web && npm run test:db     # the database code against a real, throwaway Postgres
+cd web && npm run test:e2e    # builds the site and uses it: pages, forms and API
 ```
 
-The web check also runs inside every Vercel build, so a failing one never replaces the live site. CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same four, plus the web build. To run the quick ones before every push:
+The web check also runs inside every Vercel build, so a failing one never replaces the live site. CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same five. To run the quick ones before every push:
 
 ```
 git config core.hooksPath .githooks

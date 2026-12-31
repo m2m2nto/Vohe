@@ -13,21 +13,25 @@ import {
   verifyPassword,
 } from "@/lib/auth";
 import {
+  addEntries,
   approveSubmissions,
-  bumpDeckVersion,
   countAdmins,
   createUser,
+  deleteEntries,
   deleteUser,
   findUserByUsername,
   getDeck,
   getUser,
   insertSubmissions,
+  keepEntry,
   listEntries,
   listLanguages,
   rejectSubmissions,
+  renameDeck,
   setUserPassword,
   setUserRole,
   sql,
+  updateEntry as saveEntry,
 } from "@/lib/db";
 import { requireAdmin } from "@/lib/session";
 import { refuseDelete, refuseRoleChange } from "@/lib/accountGuards";
@@ -219,12 +223,7 @@ export async function updateDeck(formData: FormData) {
     validateLanguageChoice("Back language", language2, allowed);
   if (error) redirect(deckPath(deckId, error));
 
-  await sql()`
-    update decks
-    set name = ${name}, language1 = ${language1}, language2 = ${language2}
-    where id = ${deckId}
-  `;
-  await bumpDeckVersion(deckId);
+  await renameDeck(deckId, { name, language1, language2 });
   revalidatePath("/");
   revalidatePath(`/decks/${deckId}`);
   redirect(deckPath(deckId));
@@ -250,14 +249,7 @@ export async function addEntry(formData: FormData) {
   const error = validateEntry(word, translation);
   if (error) redirect(deckPath(deckId, error));
 
-  await sql()`
-    insert into entries (deck_id, word, translation, position)
-    values (
-      ${deckId}, ${word}, ${translation},
-      coalesce((select max(position) + 1 from entries where deck_id = ${deckId}), 0)
-    )
-  `;
-  await bumpDeckVersion(deckId);
+  await addEntries(deckId, [{ word, translation }]);
   revalidatePath(`/decks/${deckId}`);
   redirect(deckPath(deckId));
 }
@@ -272,12 +264,7 @@ export async function updateEntry(formData: FormData) {
   const error = validateEntry(word, translation);
   if (error) redirect(deckPath(deckId, error));
 
-  await sql()`
-    update entries
-    set word = ${word}, translation = ${translation}
-    where id = ${entryId} and deck_id = ${deckId}
-  `;
-  await bumpDeckVersion(deckId);
+  await saveEntry(deckId, entryId, { word, translation });
   revalidatePath(`/decks/${deckId}`);
   redirect(deckPath(deckId));
 }
@@ -286,8 +273,7 @@ export async function deleteEntry(formData: FormData) {
   await requireAdmin();
   const deckId = Number(field(formData, "deckId"));
   const entryId = Number(field(formData, "entryId"));
-  await sql()`delete from entries where id = ${entryId} and deck_id = ${deckId}`;
-  await bumpDeckVersion(deckId);
+  await deleteEntries(deckId, [entryId]);
   revalidatePath(`/decks/${deckId}`);
   redirect(deckPath(deckId));
 }
@@ -308,11 +294,7 @@ export async function removeExactDuplicates(formData: FormData) {
     redirect(deckPath(deckId, "No exact copies left to remove."));
   }
 
-  await sql().query(
-    `delete from entries where deck_id = $1 and id = any($2::int[])`,
-    [deckId, ids],
-  );
-  await bumpDeckVersion(deckId);
+  await deleteEntries(deckId, ids);
 
   revalidatePath("/");
   revalidatePath(`/decks/${deckId}`);
@@ -342,14 +324,7 @@ export async function resolveDuplicate(formData: FormData) {
   const error = validateEntry(kept.word, translation);
   if (error) redirect(deckPath(deckId, error));
 
-  await sql()`
-    update entries set translation = ${translation} where id = ${entryId}
-  `;
-  await sql()`
-    delete from entries
-    where deck_id = ${deckId} and word = ${kept.word} and id <> ${entryId}
-  `;
-  await bumpDeckVersion(deckId);
+  await keepEntry(deckId, entryId, translation);
 
   revalidatePath("/");
   revalidatePath(`/decks/${deckId}`);
@@ -556,24 +531,7 @@ export async function importEntries(formData: FormData) {
     if (error) redirect(deckPath(deckId, error));
   }
 
-  const [{ next }] = (await sql()`
-    select coalesce(max(position) + 1, 0)::int as next
-    from entries where deck_id = ${deckId}
-  `) as { next: number }[];
-
-  await sql().query(
-    `insert into entries (deck_id, word, translation, position)
-     select $1, w, t, $2 + p
-     from unnest($3::text[], $4::text[], $5::int[]) as u(w, t, p)`,
-    [
-      deckId,
-      next,
-      parsed.pairs.map((p) => p.word),
-      parsed.pairs.map((p) => p.translation),
-      parsed.pairs.map((_, i) => i),
-    ],
-  );
-  await bumpDeckVersion(deckId);
+  await addEntries(deckId, parsed.pairs);
 
   revalidatePath(`/decks/${deckId}`);
   redirect(deckPath(deckId));

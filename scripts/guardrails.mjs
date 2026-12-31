@@ -136,6 +136,14 @@ const rules = [
     good: "return Response.json(catalogBody(decks));",
   },
   {
+    id: "words-change-in-db",
+    why: "A word saved apart from the dictionary's version never reaches a phone if the second write fails. Change words through lib/db.ts, whose changeDeck does both or neither.",
+    where: /^web\/src\/app\/.*\.tsx?$/,
+    find: (src) => matches(src, /\b(?:insert\s+into|update|delete\s+from)\s+entries\b|\bupdate\s+decks\b/gi),
+    bad: "await sql()`\n    update entries set word = ${word}`;",
+    good: "await saveEntry(deckId, entryId, { word, translation });",
+  },
+  {
     id: "vercel-build",
     why: "Without the preset the deploy was empty (7a4f82d); without the check in buildCommand a push goes live untested.",
     where: /^web\/vercel\.json$/,

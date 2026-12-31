@@ -11,6 +11,7 @@
     "user:create": "node --experimental-strip-types --env-file-if-exists=.env.local scripts/create-user.mjs",
     "test": "node --experimental-strip-types --test tests/*.test.ts",
     "test:db": "node --experimental-strip-types --test tests/db/*.test.ts",
+    "test:e2e": "next build && node --experimental-strip-types --test tests/e2e/*.test.ts",
     "typecheck": "next typegen && tsc --noEmit",
     "check": "npm run typecheck && npm test"
   },
