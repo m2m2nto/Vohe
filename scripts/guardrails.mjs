@@ -128,12 +128,15 @@ const rules = [
     good: "<SubmitButton>Save</SubmitButton>",
   },
   {
-    id: "vercel-framework",
-    why: "Without the preset Vercel looked for a static site and the deploy was empty (7a4f82d).",
+    id: "vercel-build",
+    why: "Without the preset the deploy was empty (7a4f82d); without the check in buildCommand a push goes live untested.",
     where: /^web\/vercel\.json$/,
-    find: (src) => (JSON.parse(src).framework === "nextjs" ? [] : [0]),
-    bad: "{}",
-    good: '{"framework":"nextjs"}',
+    find: (src) => {
+      const { framework, buildCommand = "" } = JSON.parse(src);
+      return framework === "nextjs" && buildCommand.startsWith("npm run check && ") ? [] : [0];
+    },
+    bad: '{"framework":"nextjs"}',
+    good: '{"framework":"nextjs","buildCommand":"npm run check && npm run build"}',
   },
   {
     id: "signing-in-project-yml",
@@ -152,6 +155,43 @@ const rules = [
     bad: "xcodebuild test -project Vohe.xcodeproj",
     good: "scripts/test-ios.sh",
   },
+];
+
+/**
+ * Habits too common to ban but worth no more of. The count may only fall; when
+ * it does, lower `max` to match, so the ground gained is kept.
+ */
+const ratchets = [
+  {
+    id: "sorting-in-views",
+    why: "Sorting while drawing repeats on every pass (478aa70). Sort when the data changes and keep the result.",
+    where: VIEWS,
+    pattern: /\bsorted\(|\.(?:sorted|shuffled)\b(?!\()/g,
+    max: 10,
+  },
+  {
+    id: "swallowed-errors",
+    why: "try? turns a failed save into silence. Use do/catch and tell the user, or let the caller know.",
+    where: SWIFT,
+    pattern: /\btry\?/g,
+    max: 34,
+  },
+];
+
+/**
+ * Claims in CONTEXT.md that a reader relies on, each tied to what makes it true:
+ * a declaration in the app, or a test. Rewording the claim or changing the code
+ * fails here until the two are looked at together (597a74b).
+ */
+const facts = [
+  ["strictly before the start of the next calendar day", "testDeckOrderIsDueThenNewThenUndue"],
+  ["with intervals 1, 3, 7, 21, 60 days", "intervalsByBox: [Int] = [0, 1, 3, 7, 21, 60]"],
+  ["Capped at 2 extra appearances per Card", "reinforcementCap = 2"],
+  ["Capped at 5 (`PausedSession.cap`)", "static let cap = 5"],
+  ["Defined only when `seen ≥ 3`", "minSeenForRanking = 3"],
+  ["`ReactionSample.maxSeconds` (60s)", "maxSeconds: TimeInterval = 60"],
+  ["Only a Card's **first showing in a Session** is sampled", "testARepeatIsNeverTimed"],
+  ["cannot be promoted past Box 1", "testUnvalidatedCardIsHeldAtBox1"],
 ];
 
 const files = execFileSync("git", ["ls-files", "-co", "--exclude-standard"], { cwd: root, encoding: "utf8" })
@@ -178,10 +218,26 @@ for (const rule of rules) {
   }
 }
 
+for (const { id, why, where, pattern, max } of ratchets) {
+  const found = files.filter((f) => where.test(f)).flatMap((f) =>
+    matches(uncomment(f, read(f)), pattern).map(() => f));
+  if (found.length > max) {
+    const perFile = [...new Set(found)].map((f) => `${f} ×${found.filter((x) => x === f).length}`);
+    fail(perFile.join(", "), id, `${found.length} uses, ${max} allowed. ${why}`);
+  } else if (found.length < max) {
+    fail("scripts/guardrails.mjs", id, `down to ${found.length}. Lower max from ${max} to keep it there.`);
+  }
+}
+
 // Docs that name code must name code that exists (597a74b: seven documents had
 // drifted, and both READMEs' layouts had lost files).
 const swift = files.filter((f) => SWIFT.test(f)).map(read).join("\n");
 const context = read("CONTEXT.md");
+const proof = swift + files.filter((f) => /^VoheTests\/.*\.swift$/.test(f)).map(read).join("\n");
+for (const [claim, proves] of facts) {
+  if (!context.includes(claim)) fail("CONTEXT.md", "facts-match-code", `no longer says "${claim}". Check it against ${proves}, then update \`facts\`.`);
+  if (!proof.includes(proves)) fail("CONTEXT.md", "facts-match-code", `says "${claim}", but ${proves} is gone from the code.`);
+}
 for (const [, type, member] of context.matchAll(/`([A-Z]\w+)\.([a-z]\w+)/g)) {
   if (!new RegExp(`\\b(class|struct|enum) ${type}\\b`).test(swift)) continue;
   if (!new RegExp(`\\b(var|let|func|case) ${member}\\b`).test(swift)) {
@@ -202,4 +258,4 @@ if (failures.length > 0) {
   console.error(`${failures.join("\n")}\n\n${failures.length} guardrail failure(s).`);
   process.exit(1);
 }
-console.log(`Guardrails: ${rules.length} rules, ${files.length} files, all clear.`);
+console.log(`Guardrails: ${rules.length} rules, ${ratchets.length} ratchets, ${facts.length} documented facts, ${files.length} files, all clear.`);

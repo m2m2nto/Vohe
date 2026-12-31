@@ -103,6 +103,17 @@ final class DeckDeletionTests: XCTestCase {
         )
     }
 
+    /// Known and not fixed yet: names differing only in characters a filename
+    /// cannot hold share one mirror file. When this starts passing, drop the
+    /// XCTExpectFailure.
+    func testNamesThatSanitizeAlikeGetTheirOwnFiles() {
+        XCTExpectFailure("Mirror files are named after the deck, not its identity") {
+            XCTAssertNotEqual(
+                DeckFileStore.url(forDeckNamed: "a/b"), DeckFileStore.url(forDeckNamed: "a:b")
+            )
+        }
+    }
+
     func testRemoveDeletesOnlyThatDecksMirrorFile() throws {
         let deck = makeDeck(name: "Croatian-Italian")
         let survivor = makeDeck(name: "Spanish-Italian")

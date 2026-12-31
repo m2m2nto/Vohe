@@ -225,6 +225,66 @@ final class SessionEngineTests: XCTestCase {
         XCTAssertEqual(stats(card)?.swipeSeconds ?? 0, 5, accuracy: 0.001)
     }
 
+    // MARK: - Any session at all
+
+    /// Bugs nobody has thought of yet: random swipes, double swipes, edits,
+    /// interruptions and pauses, with what must hold after every step. A failure
+    /// prints the seed that reproduces it.
+    func testRandomSessionsKeepTheirPromises() {
+        struct Seeded: RandomNumberGenerator {
+            var state: UInt64
+            mutating func next() -> UInt64 {
+                state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+                return state ^ (state >> 33)
+            }
+        }
+        for seed in UInt64(1)...60 {
+            var random = Seeded(state: seed)
+            let cards = (0..<Int.random(in: 1...6, using: &random)).map { i in
+                let card = Card(front: "s\(seed)c\(i)", back: "b")
+                card.deck = deck
+                context.insert(card)
+                return card
+            }
+            var engine = SessionEngine(order: cards, now: start)
+            var record: PausedSession?
+            var grades = 0
+            var firstBoxes: [UUID: Int] = [:]
+            var finished = false
+
+            while !finished {
+                XCTAssertLessThan(grades, cards.count * 3 + 1, "seed \(seed) never ends")
+                guard grades <= cards.count * 3, let card = engine.currentCard else { break }
+                if Int.random(in: 0..<4, using: &random) == 0 { engine.voidSample() }
+                if Int.random(in: 0..<4, using: &random) == 0 {
+                    record = engine.paused(into: record, inverted: false, wordCount: 0, now: start)
+                    engine = SessionEngine(resuming: record!, cards: cards, now: start)
+                }
+                XCTAssertEqual(engine.currentCard?.id, card.id, "seed \(seed): a pause changed the card")
+                engine.reveal(at: start.addingTimeInterval(1))
+                let correct = Bool.random(using: &random)
+                XCTAssertTrue(engine.grade(wasCorrect: correct, at: start.addingTimeInterval(2)))
+                if Bool.random(using: &random) {
+                    XCTAssertFalse(engine.grade(wasCorrect: !correct, at: start), "seed \(seed)")
+                }
+                grades += 1
+                if let box = firstBoxes[card.id] {
+                    XCTAssertEqual(card.boxIndex, box, "seed \(seed): scheduled twice")
+                } else {
+                    firstBoxes[card.id] = card.boxIndex
+                }
+                XCTAssertEqual(card.wrongLastSession, !correct, "seed \(seed)")
+                finished = engine.finishTransition(at: start)
+            }
+
+            XCTAssertEqual(grades, engine.order.count, "seed \(seed): every place in the order is graded once")
+            XCTAssertEqual(engine.gradedIDs, Set(cards.map(\.id)), "seed \(seed): no card is skipped")
+            XCTAssertEqual(cards.compactMap { stats($0)?.seen }.reduce(0, +), grades, "seed \(seed)")
+            XCTAssertEqual(cards.compactMap { stats($0)?.wrong }.reduce(0, +), grades - engine.correct, "seed \(seed)")
+            XCTAssertTrue(cards.allSatisfy { (stats($0)?.timed ?? 0) <= 1 }, "seed \(seed): timed twice")
+        }
+    }
+
     // MARK: - Around the session
 
     /// 12f36bb: on a cold launch the tap arrived before the decks, and was lost.

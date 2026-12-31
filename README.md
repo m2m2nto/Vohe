@@ -141,7 +141,7 @@ scripts/test-ios.sh           # regenerates the project, builds with warnings as
 cd web && npm run check       # typecheck + tests
 ```
 
-CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same three, plus the web build. To run the quick ones before every push:
+The web check also runs inside every Vercel build, so a failing one never replaces the live site. CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs the same three, plus the web build. To run the quick ones before every push:
 
 ```
 git config core.hooksPath .githooks
