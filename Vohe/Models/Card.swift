@@ -31,6 +31,18 @@ final class Card {
     /// "send for review" would carry.
     var needsSubmission: Bool { isLocalOnly || divergesFromRemote }
 
+    /// The one way a user's edit reaches a card. Saving it from the editor
+    /// validates a Suggestion, and new text supersedes any proposal still waiting
+    /// on the backend: it has to be sent again. Returns whether the text changed.
+    func edit(front: String, back: String) -> Bool {
+        needsValidation = false
+        guard self.front != front || self.back != back else { return false }
+        self.front = front
+        self.back = back
+        pendingReview = false
+        return true
+    }
+
     init(front: String, back: String) {
         self.id = UUID()
         self.front = front

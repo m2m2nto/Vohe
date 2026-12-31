@@ -8,8 +8,7 @@ struct DeckDetailView: View {
     @Query private var allDecks: [Deck]
     @State private var inverted = false
     @State private var wordCount: Int = 20
-    @State private var sessionActive = false
-    @State private var hardestActive = false
+    @State private var activeSession: ActiveSession?
     @State private var addingCard = false
     @State private var fileError: String?
     @State private var renaming = false
@@ -18,6 +17,11 @@ struct DeckDetailView: View {
     @State private var syncing = false
     @State private var syncMessage: String?
     @State private var confirmingDelete = false
+
+    private enum ActiveSession: Identifiable {
+        case regular, hardest
+        var id: Self { self }
+    }
 
     static let wordCountOptions: [(label: String, value: Int)] = [
         ("5", 5), ("20", 20), ("50", 50), ("100", 100), ("All", 0)
@@ -106,14 +110,14 @@ struct DeckDetailView: View {
                 Toggle("Inverted (show \(deck.language2) first)", isOn: $inverted)
                 Button {
                     UserDefaults.standard.set(wordCount, forKey: "vohe.lastSlotSize")
-                    sessionActive = true
+                    activeSession = .regular
                 } label: {
                     Label("Start Session", systemImage: "play.fill")
                 }
                 .disabled(deck.cards.isEmpty)
                 Button {
                     UserDefaults.standard.set(wordCount, forKey: "vohe.lastSlotSize")
-                    hardestActive = true
+                    activeSession = .hardest
                 } label: {
                     Label("Practice Hardest", systemImage: "flame.fill")
                 }
@@ -182,11 +186,14 @@ struct DeckDetailView: View {
                 addCard(front: front, back: back, needsValidation: needsValidation)
             }
         }
-        .fullScreenCover(isPresented: $sessionActive) {
-            SessionView(deck: deck, inverted: inverted, wordCount: wordCount, onlyHardest: false, resume: nil)
-        }
-        .fullScreenCover(isPresented: $hardestActive) {
-            SessionView(deck: deck, inverted: inverted, wordCount: wordCount, onlyHardest: true, resume: nil)
+        .fullScreenCover(item: $activeSession) { session in
+            SessionView(
+                deck: deck,
+                inverted: inverted,
+                wordCount: wordCount,
+                onlyHardest: session == .hardest,
+                resume: nil
+            )
         }
         .alert(
             "Couldn't Update File",

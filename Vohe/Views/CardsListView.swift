@@ -88,20 +88,11 @@ struct CardsListView: View {
     }
 
     private func update(card: Card, front: String, back: String) {
-        let wasUnvalidated = card.needsValidation
-        card.needsValidation = false
         let oldFront = card.front
         let oldBack = card.back
-        guard oldFront != front || oldBack != back else {
-            if wasUnvalidated { try? context.save() }
-            return
-        }
-        card.front = front
-        card.back = back
-        // The text under review is no longer the text on this device, so this is
-        // a new proposal: it has to be sent again before it can be waiting.
-        card.pendingReview = false
+        let changed = card.edit(front: front, back: back)
         try? context.save()
+        guard changed else { return }
         DifficultyStore.shared.rename(
             deckName: deck.name,
             oldFront: oldFront, oldBack: oldBack,

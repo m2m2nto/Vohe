@@ -54,6 +54,7 @@ final class DictionarySyncTests: XCTestCase {
         )
     }
 
+    @discardableResult
     private func apply(_ dictionary: RemoteDictionary, to deck: Deck) -> DictionarySync.MergeReport {
         DictionarySync.apply(dictionary, to: deck, context: context, renameStats: recordRename)
     }
@@ -230,10 +231,12 @@ final class DictionarySyncTests: XCTestCase {
         DictionarySync.markSubmitted([pas])
         XCTAssertTrue(DictionarySync.cardsToSubmit(in: deck).isEmpty)
 
-        // The card editor clears the mark, because the text on this device is no
-        // longer the text that was sent.
-        pas.back = "cane, il cane"
-        pas.pendingReview = false
+        XCTAssertFalse(pas.edit(front: "pas", back: "il cane"), "saving the same text changes nothing")
+        XCTAssertTrue(DictionarySync.cardsToSubmit(in: deck).isEmpty)
+
+        // The mark goes, because the text on this device is no longer the text
+        // that was sent.
+        XCTAssertTrue(pas.edit(front: "pas", back: "cane, il cane"))
 
         XCTAssertEqual(DictionarySync.cardsToSubmit(in: deck).map(\.front), ["pas"])
     }

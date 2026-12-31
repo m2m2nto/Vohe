@@ -23,7 +23,7 @@ struct ReactionTimesView: View {
     @State private var timings: [CardTiming] = []
     @State private var sort: Sort = .swipe
 
-    private static func sorted(_ timings: [CardTiming], by sort: Sort) -> [CardTiming] {
+    static func sorted(_ timings: [CardTiming], by sort: Sort) -> [CardTiming] {
         switch sort {
         case .swipe: return timings.sorted { $0.averageSwipeSeconds < $1.averageSwipeSeconds }
         case .flip: return timings.sorted { $0.averageFlipSeconds < $1.averageFlipSeconds }

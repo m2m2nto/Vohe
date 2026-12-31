@@ -49,30 +49,13 @@ struct SessionView: View {
         resume != nil || allPaused.count < PausedSession.cap
     }
 
-    @State private var order: [Card] = []
-    @State private var index = 0
-    @State private var correct = 0
-    @State private var wrongIDs: [UUID] = []
-    @State private var startedAt: Date = .now
+    @State private var engine = SessionEngine()
     @State private var isFlipped = false
-    /// When the card on screen appeared, and when it was first revealed.
-    /// Together they time one answer; `flippedAt` stays nil until the reveal.
-    @State private var shownAt: Date = .now
-    @State private var flippedAt: Date?
-    /// Set when something that isn't recall eats into the clocks — the editor
-    /// sheet, or the app leaving the foreground. The showing still grades and
-    /// still counts towards `seen`; it just doesn't become a timed sample.
-    @State private var sampleVoided = false
-    @State private var isTransitioning = false
     @State private var dragOffset: CGSize = .zero
     @State private var showResults = false
     @State private var showExitDialog = false
-    @State private var againCountThisSession: [UUID: Int] = [:]
-    @State private var gradedThisSession: Set<UUID> = []
     @State private var editingCard: Card?
     @State private var fileError: String?
-
-    private static let reinforcementCap = 2
 
     var body: some View {
         VStack(spacing: 24) {
@@ -86,7 +69,7 @@ struct SessionView: View {
         .background(Color(.systemGroupedBackground).ignoresSafeArea())
         .onAppear(perform: buildOrder)
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active { sampleVoided = true }
+            if phase != .active { engine.voidSample() }
         }
         .confirmationDialog("Exit session?", isPresented: $showExitDialog, titleVisibility: .visible) {
             if !isGlobal && canPause {
@@ -96,7 +79,7 @@ struct SessionView: View {
             Button("Keep going", role: .cancel) {}
         }
         .fullScreenCover(isPresented: $showResults) {
-            ResultsView(total: order.count, correct: correct) {
+            ResultsView(total: engine.order.count, correct: engine.correct) {
                 showResults = false
                 dismiss()
             }
@@ -123,9 +106,9 @@ struct SessionView: View {
 
     @ViewBuilder
     private var cardArea: some View {
-        if index < order.count {
+        if let card = engine.currentCard {
             FlashCard(
-                card: order[index],
+                card: card,
                 inverted: inverted,
                 isFlipped: isFlipped
             )
@@ -138,15 +121,13 @@ struct SessionView: View {
                 feedbackBadge(text: "CORRECT", color: .green, visible: dragOffset.width > 20)
             }
             .onTapGesture {
-                // Only the first reveal is timed; flipping back and forth after
-                // that doesn't restart the clock.
-                if flippedAt == nil { flippedAt = .now }
+                engine.reveal()
                 withAnimation(.spring(duration: 0.35)) {
                     isFlipped.toggle()
                 }
             }
             .gesture(swipeGesture)
-            .id(index)
+            .id(engine.index)
         }
     }
 
@@ -166,33 +147,27 @@ struct SessionView: View {
         HStack {
             Button("Cancel", role: .cancel) { showExitDialog = true }
             Spacer()
-            Text("\(min(index + 1, max(order.count, 1))) / \(order.count)")
+            Text("\(min(engine.index + 1, max(engine.order.count, 1))) / \(engine.order.count)")
                 .monospacedDigit()
                 .font(.callout.weight(.medium))
             Spacer()
-            Text("✓ \(correct)")
+            Text("✓ \(engine.correct)")
                 .monospacedDigit()
                 .font(.callout.weight(.medium))
                 .foregroundStyle(.green)
             Button {
-                guard index < order.count else { return }
-                sampleVoided = true
-                editingCard = order[index]
+                editingCard = engine.beginEditing()
             } label: {
                 Image(systemName: "pencil")
             }
             .accessibilityLabel("Edit card")
-            .disabled(index >= order.count)
+            .disabled(engine.currentCard == nil)
         }
-    }
-
-    private var currentCard: Card? {
-        index < order.count ? order[index] : nil
     }
 
     private var footer: some View {
         VStack(spacing: 12) {
-            if isFlipped, let card = currentCard, card.needsValidation {
+            if isFlipped, let card = engine.currentCard, card.needsValidation {
                 Button {
                     card.needsValidation = false
                     try? context.save()
@@ -212,11 +187,11 @@ struct SessionView: View {
     private var swipeGesture: some Gesture {
         DragGesture()
             .onChanged { value in
-                guard isFlipped, !isTransitioning else { return }
+                guard isFlipped, !engine.isTransitioning else { return }
                 dragOffset = value.translation
             }
             .onEnded { value in
-                guard isFlipped, !isTransitioning else { return }
+                guard isFlipped, !engine.isTransitioning else { return }
                 let threshold: CGFloat = 100
                 if value.translation.width > threshold {
                     advance(wasCorrect: true)
@@ -229,98 +204,27 @@ struct SessionView: View {
     }
 
     private func buildOrder() {
-        guard order.isEmpty else { return }
-        shownAt = .now
-        if let paused = resume, let deck = deck {
-            var byID: [UUID: Card] = [:]
-            for card in deck.cards { byID[card.id] = card }
-            order = paused.cardOrderIDs.compactMap { byID[$0] }
-            index = min(paused.currentIndex, max(order.count - 1, 0))
-            correct = paused.correct
-            wrongIDs = paused.wrongCardIDs
-            gradedThisSession = Set(paused.gradedCardIDs)
-            againCountThisSession = paused.againCounts
-            startedAt = paused.startedAt == .distantPast ? .now : paused.startedAt
-        } else if case .global(let cards) = mode {
+        guard engine.order.isEmpty else { return }
+        switch mode {
+        case .global(let cards):
             // Caller supplies the sorted-by-overdueness list; just truncate.
-            let limit = wordCount == 0 ? cards.count : min(wordCount, cards.count)
-            order = Array(cards.prefix(limit))
-        } else if let deck = deck, onlyHardest {
-            let store = DifficultyStore.shared
-            let scored: [(Card, Double)] = deck.cards.compactMap { card in
-                guard let score = store.difficultyScore(deckName: deck.name, front: card.front, back: card.back), score > 0 else { return nil }
-                return (card, score)
+            engine = SessionEngine(order: SessionEngine.capped(cards, slot: wordCount))
+        case .perDeck(let deck):
+            if let paused = resume {
+                engine = SessionEngine(resuming: paused, cards: deck.cards)
+            } else if onlyHardest {
+                engine = SessionEngine(
+                    order: SessionEngine.hardestOrder(deck.cards, deckName: deck.name, slot: wordCount)
+                )
+            } else {
+                engine = SessionEngine(order: SessionEngine.deckOrder(deck.cards, slot: wordCount))
             }
-            let sorted = scored.sorted { $0.1 > $1.1 }.map(\.0)
-            let limit = wordCount == 0 ? sorted.count : min(wordCount, sorted.count)
-            order = Array(sorted.prefix(limit))
-        } else if let deck = deck {
-            let now = Date.now
-            let calendar = Calendar.current
-            let tomorrowStart = calendar.date(
-                byAdding: .day, value: 1, to: calendar.startOfDay(for: now)
-            ) ?? now
-
-            let new = deck.cards.filter { $0.boxIndex == 0 }
-            let scheduled = deck.cards.filter { $0.boxIndex >= 1 }
-            let due = scheduled.filter { $0.nextDue < tomorrowStart }
-            let undue = scheduled.filter { $0.nextDue >= tomorrowStart }
-
-            // Shuffle first so ties on nextDue stay randomized; ascending sort puts most-overdue first.
-            let dueSorted = due.shuffled().sorted { $0.nextDue < $1.nextDue }
-            let combined = dueSorted + new.shuffled() + undue.shuffled()
-            let limit = wordCount == 0 ? combined.count : min(wordCount, combined.count)
-            order = Array(combined.prefix(limit))
         }
     }
 
     private func advance(wasCorrect: Bool) {
-        guard !isTransitioning else { return }
-        isTransitioning = true
-        let card = order[index]
-        // Reinforcement puts an Again card back in the order, and by the time it
-        // comes round again the answer has just been read. Only a card's first
-        // showing is a genuine recall, so only that one is scheduled and timed.
-        let isFirstShowing = !gradedThisSession.contains(card.id)
-        card.wrongLastSession = !wasCorrect
-
-        // Box/due is written exactly once per card per session — on the first grade.
-        // Re-queued cards' subsequent grades only record DifficultyStore stats.
-        if isFirstShowing {
-            let (box, due) = LeitnerScheduler.apply(
-                grade: wasCorrect ? .good : .again,
-                currentBox: card.boxIndex,
-                isValidated: !card.needsValidation
-            )
-            card.boxIndex = box
-            card.nextDue = due
-            gradedThisSession.insert(card.id)
-        }
-
-        if wasCorrect {
-            correct += 1
-        } else if !wrongIDs.contains(card.id) {
-            wrongIDs.append(card.id)
-        }
-        DifficultyStore.shared.recordAnswer(
-            deckName: card.deck?.name ?? "",
-            front: card.front,
-            back: card.back,
-            wasCorrect: wasCorrect,
-            timing: wasCorrect && isFirstShowing && !sampleVoided
-                ? ReactionSample.from(shownAt: shownAt, flippedAt: flippedAt, swipedAt: .now)
-                : nil
-        )
+        guard engine.grade(wasCorrect: wasCorrect) else { return }
         try? context.save()
-
-        // Within-session reinforcement: re-queue an Again card up to `reinforcementCap` extra times.
-        if !wasCorrect {
-            let extras = againCountThisSession[card.id, default: 0]
-            if extras < Self.reinforcementCap {
-                order.append(card)
-                againCountThisSession[card.id] = extras + 1
-            }
-        }
 
         withAnimation(.easeOut(duration: 0.25)) {
             dragOffset = CGSize(width: wasCorrect ? 600 : -600, height: 0)
@@ -328,56 +232,30 @@ struct SessionView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
             dragOffset = .zero
             isFlipped = false
-            flippedAt = nil
-            sampleVoided = false
-            isTransitioning = false
-            if index + 1 >= order.count {
-                if !isGlobal {
-                    let result = SessionResult(
-                        total: order.count,
-                        correct: correct,
-                        inverted: inverted,
-                        startedAt: startedAt,
-                        wrongCardIDs: wrongIDs
-                    )
-                    result.deck = deck
-                    context.insert(result)
-                    if let paused = resume {
-                        context.delete(paused)
-                    }
-                    try? context.save()
+            guard engine.finishTransition() else { return }
+            if !isGlobal {
+                let result = SessionResult(
+                    total: engine.order.count,
+                    correct: engine.correct,
+                    inverted: inverted,
+                    startedAt: engine.startedAt,
+                    wrongCardIDs: engine.wrongIDs
+                )
+                result.deck = deck
+                context.insert(result)
+                if let paused = resume {
+                    context.delete(paused)
                 }
-                showResults = true
-            } else {
-                index += 1
-                shownAt = .now
+                try? context.save()
             }
+            showResults = true
         }
     }
 
     private func pauseAndExit() {
         guard let deck = deck else { dismiss(); return }
-        if let paused = resume {
-            paused.cardOrderIDs = order.map { $0.id }
-            paused.currentIndex = index
-            paused.correct = correct
-            paused.pausedAt = .now
-            paused.wrongCardIDs = wrongIDs
-            paused.gradedCardIDs = Array(gradedThisSession)
-            paused.againCounts = againCountThisSession
-            if paused.startedAt == .distantPast { paused.startedAt = startedAt }
-        } else {
-            let paused = PausedSession(
-                cardOrderIDs: order.map { $0.id },
-                currentIndex: index,
-                correct: correct,
-                inverted: inverted,
-                wordCount: wordCount,
-                startedAt: startedAt,
-                wrongCardIDs: wrongIDs,
-                gradedCardIDs: Array(gradedThisSession),
-                againCounts: againCountThisSession
-            )
+        let paused = engine.paused(into: resume, inverted: inverted, wordCount: wordCount)
+        if resume == nil {
             paused.deck = deck
             context.insert(paused)
         }
@@ -394,20 +272,11 @@ struct SessionView: View {
     }
 
     private func updateCard(_ card: Card, front: String, back: String) {
-        let wasUnvalidated = card.needsValidation
-        card.needsValidation = false
         let oldFront = card.front
         let oldBack = card.back
-        guard oldFront != front || oldBack != back else {
-            if wasUnvalidated { try? context.save() }
-            return
-        }
-        card.front = front
-        card.back = back
-        // Editing supersedes any proposal still waiting on the backend.
-        card.pendingReview = false
+        let changed = card.edit(front: front, back: back)
         try? context.save()
-        guard let cardDeck = card.deck else { return }
+        guard changed, let cardDeck = card.deck else { return }
         DifficultyStore.shared.rename(
             deckName: cardDeck.name,
             oldFront: oldFront, oldBack: oldBack,

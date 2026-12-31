@@ -266,11 +266,8 @@ struct LibraryView: View {
     }
 
     private func handleQuickSessionRequest() {
-        guard router.quickSessionRequested else { return }
-        guard let deck = lastPracticedDeck(), !deck.cards.isEmpty else {
-            return
-        }
-        router.quickSessionRequested = false
+        guard router.quickSessionRequested,
+              let deck = router.takeQuickSession(from: lastPracticedDeck()) else { return }
         activeSession = .quickDeck(deck)
     }
 

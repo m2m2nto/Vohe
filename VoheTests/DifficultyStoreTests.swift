@@ -117,7 +117,7 @@ final class DifficultyStoreTests: XCTestCase {
         XCTAssertEqual(stats.swipeSeconds, 0)
     }
 
-    /// The gate must agree with `SessionView.buildOrder`'s `onlyHardest` filter:
+    /// The gate must agree with `SessionEngine.hardestOrder`:
     /// a zero count means the session would open with no cards.
     func testHardestCountMatchesSessionFilter() {
         record(front: "perfect", back: "b", seen: 5, wrong: 0)

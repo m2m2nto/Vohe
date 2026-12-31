@@ -5,8 +5,20 @@ import UserNotifications
 @Observable
 final class NotificationRouter {
     static let shared = NotificationRouter()
-    var quickSessionRequested: Bool = false
+    /// Only `takeQuickSession` may clear this, and only by opening something.
+    private(set) var quickSessionRequested: Bool = false
     private init() {}
+
+    func requestQuickSession() { quickSessionRequested = true }
+
+    /// Hands a tapped reminder its deck, and only then forgets the tap. On a cold
+    /// launch the decks may not have loaded yet, so a request that finds nothing
+    /// to open stays pending for the next attempt.
+    func takeQuickSession(from deck: Deck?) -> Deck? {
+        guard quickSessionRequested, let deck, !deck.cards.isEmpty else { return nil }
+        quickSessionRequested = false
+        return deck
+    }
 }
 
 final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
@@ -30,7 +42,7 @@ final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
         guard id.hasPrefix(Self.reminderIdentifierPrefix) else { return }
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier else { return }
         DispatchQueue.main.async {
-            NotificationRouter.shared.quickSessionRequested = true
+            NotificationRouter.shared.requestQuickSession()
         }
     }
 }

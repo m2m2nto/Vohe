@@ -139,11 +139,19 @@ final class DifficultyStore {
         return Double(s.wrong) / Double(s.seen)
     }
 
-    /// Count of cards a "hardest" session would actually drill: enough samples to
-    /// rank, and a wrong-rate above 0. Mirrors the filter in `SessionView.buildOrder`,
-    /// so a zero count means the session would be empty.
+    /// The wrong-rate of a card Practice Hardest may drill: enough samples to
+    /// rank, and missed at least once. Nil for every other card. The button's
+    /// gate and the session's order both ask this, so they cannot disagree.
+    func drillScore(deckName: String, front: String, back: String) -> Double? {
+        guard let score = difficultyScore(deckName: deckName, front: front, back: back),
+              score > 0 else { return nil }
+        return score
+    }
+
+    /// Count of cards a "hardest" session would actually drill. Zero means the
+    /// session would be empty.
     func hardestCount(deckName: String, fronts: [(front: String, back: String)]) -> Int {
-        fronts.filter { (difficultyScore(deckName: deckName, front: $0.front, back: $0.back) ?? 0) > 0 }.count
+        fronts.filter { drillScore(deckName: deckName, front: $0.front, back: $0.back) != nil }.count
     }
 
     /// Every card carrying at least one timed sample, across all decks.
